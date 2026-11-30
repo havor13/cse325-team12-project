@@ -2,7 +2,6 @@
 :root {
   color-scheme: light dark;
 
-  /* Color */
   --bg: #f6f7fb;
   --fg: #1d2433;
   --muted: #5b6475;
@@ -18,12 +17,10 @@
   --focus: #4f46e5;
   --track: rgba(128, 128, 128, 0.25);
 
-  /* Shape & depth */
   --radius-sm: 8px;
   --radius-md: 12px;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 2px 8px rgba(16, 24, 40, 0.06);
 
-  /* Spacing (4px base) */
   --s-1: 0.25rem;
   --s-2: 0.5rem;
   --s-3: 0.75rem;
@@ -31,7 +28,6 @@
   --s-5: 1.5rem;
   --s-6: 2rem;
 
-  /* Type */
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --text-sm: 0.875rem;
   --text-base: 1rem;
@@ -65,7 +61,7 @@
 
 html {
   -webkit-text-size-adjust: 100%;
-  scroll-padding-top: 4.5rem; /* clears the sticky nav for anchor links */
+  scroll-padding-top: 4.5rem;
 }
 
 body {
@@ -100,12 +96,12 @@ a:hover { color: var(--accent-hover); }
 
 small, .muted { color: var(--muted); font-size: var(--text-sm); }
 
-/* Visible keyboard focus everywhere */
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
   border-radius: 4px;
 }
+h1:focus { outline: none; } /* Blazor FocusOnNavigate */
 
 /* ---------- Navigation ---------- */
 .nav {
@@ -126,7 +122,8 @@ small, .muted { color: var(--muted); font-size: var(--text-sm); }
   padding: var(--s-1) 0;
 }
 .nav a:hover { text-decoration: underline; }
-.nav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
+.nav a[aria-current="page"],
+.nav a.active { color: var(--fg); font-weight: 600; } /* NavLink adds .active */
 .nav .right { margin-left: auto; }
 .brand { font-weight: 700; color: var(--fg); }
 
@@ -145,7 +142,7 @@ small, .muted { color: var(--muted); font-size: var(--text-sm); }
 .card.completed { border-left: 4px solid var(--ok); }
 .card.missed {
   border-left: 4px solid var(--danger);
-  opacity: 0.85; /* softened from .8 so text stays readable */
+  opacity: 0.85;
 }
 
 /* ---------- Forms ---------- */
@@ -183,10 +180,13 @@ textarea:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 30%, transparent);
 }
 
-/* Only flag invalid fields once the user has interacted with them */
 input:user-invalid,
 textarea:user-invalid,
 select:user-invalid { border-color: var(--danger); }
+
+/* Blazor EditForm validation classes */
+.valid.modified:not([type="checkbox"]) { border-color: var(--ok); }
+.invalid { border-color: var(--danger); }
 
 input[type="checkbox"],
 input[type="radio"] {
@@ -206,7 +206,7 @@ button,
   align-items: center;
   justify-content: center;
   gap: var(--s-2);
-  min-height: 2.5rem; /* comfortable touch target */
+  min-height: 2.5rem;
   padding: var(--s-2) var(--s-4);
   font: inherit;
   font-weight: 600;
@@ -262,7 +262,7 @@ button:disabled,
   transition: width 0.3s ease;
 }
 
-/* ---------- Steps, quote, calendar ---------- */
+/* ---------- Steps, quote ---------- */
 .steps {
   list-style: none;
   margin: 0;
@@ -276,6 +276,14 @@ button:disabled,
   border-bottom: 1px solid var(--border);
 }
 .steps li:last-child { border-bottom: 0; }
+.steps li label { margin: 0; }
+.steps li button {
+  width: auto;
+  min-height: 2rem;
+  margin-left: auto;
+  padding: var(--s-1) var(--s-3);
+  font-size: var(--text-sm);
+}
 
 .quote {
   font-style: italic;
@@ -285,10 +293,174 @@ button:disabled,
   padding: var(--s-2) var(--s-4);
 }
 
+/* ---------- Calendar ---------- */
+.cal-day {
+  margin: var(--s-5) 0 var(--s-2);
+  padding-bottom: var(--s-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+.cal-day.today { color: var(--accent); border-bottom-color: var(--accent); }
+
 .cal-row {
-  display: flex;
-  gap: var(--s-4);
+  display: grid;
+  grid-template-columns: 6rem 1fr auto; /* date | title | status */
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--radius-sm);
+}
+.cal-row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.cal-row .date { color: var(--muted); font-size: var(--text-sm); white-space: nowrap; }
+.cal-row .title { min-width: 0; overflow-wrap: anywhere; }
+.cal-row.today { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.cal-row.missed .title { color: var(--danger); }
+.cal-row.completed .title { color: var(--muted); text-decoration: line-through; }
+
+.badge {
+  font-size: var(--text-sm);
+  padding: 0 var(--s-2);
+  border-radius: 99px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.badge.ok { color: var(--ok); }
+.badge.missed { color: var(--danger); }
+
+/* ---------- Month grid (dashboard) ---------- */
+.cal,
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--s-1);
+  margin-top: var(--s-3);
+}
+.cal-head {
   padding: var(--s-1) 0;
+  text-align: center;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+.cal-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  min-height: 4.5rem;
+  padding: var(--s-2);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.cal-cell.empty { background: transparent; border-color: transparent; }
+.cal-cell .num,
+.cal-cell > span:first-child { font-size: var(--text-sm); font-weight: 600; line-height: 1; }
+.cal-cell.today {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.cal-cell.today .num,
+.cal-cell.today > span:first-child { color: var(--accent); }
+.cal-cell.past .num { color: var(--muted); }
+
+/* Task markers inside a day */
+.cal-dots { display: flex; flex-wrap: wrap; gap: 3px; margin-top: auto; }
+.cal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.cal-dot.completed { background: var(--ok); }
+.cal-dot.missed { background: var(--danger); }
+.cal-count {
+  margin-top: auto;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* Task-count badge inside a day cell */
+.dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  margin-top: auto;
+  padding: 0 var(--s-1);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: 99px;
+}
+
+/* ---------- Dashboard stats ---------- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin: var(--s-4) 0;
+}
+.stats .card { margin: 0; }
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.stat strong { font-size: var(--text-xl); line-height: 1.2; }
+.stat span { color: var(--muted); font-size: var(--text-sm); }
+
+/* ---------- Button rows & input + button rows ---------- */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+}
+.actions button,
+.actions .btn { width: auto; }
+
+.add-row {
+  display: flex;
+  gap: var(--s-2);
+  align-items: stretch;
+  margin-top: var(--s-4);
+}
+.add-row input:not([type="checkbox"]):not([type="radio"]) { flex: 1; margin-top: 0; }
+.add-row button { width: auto; flex-shrink: 0; }
+
+/* ---------- Filter buttons (All / Active / Completed / Missed) ---------- */
+.filters,
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: var(--s-4) 0;
+}
+.filters button,
+.filters .btn,
+.tabs button { width: auto; }
+
+/* Inactive filters look secondary; the selected one stays solid */
+.filters button:not(.active):not([aria-pressed="true"]),
+.tabs button:not(.active):not([aria-pressed="true"]) {
+  background: transparent;
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.filters button:not(.active):not([aria-pressed="true"]):hover,
+.tabs button:not(.active):not([aria-pressed="true"]):hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 /* ---------- Messages ---------- */
@@ -297,13 +469,155 @@ button:disabled,
 .warn { color: var(--warn); }
 .ok { color: var(--ok); }
 
+/* ---------- Blazor error UI ---------- */
+#blazor-error-ui {
+  color-scheme: light only;
+  background: #fef3c7;
+  color: #1d2433;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  display: none;
+  padding: 0.6rem 1.25rem;
+  position: fixed;
+  z-index: 1000;
+  box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+}
+#blazor-error-ui .dismiss { cursor: pointer; position: absolute; right: 0.75rem; top: 0.5rem; }
+
+.blazor-error-boundary {
+  background: var(--danger);
+  color: #fff;
+  padding: var(--s-4);
+}
+.blazor-error-boundary::after { content: "An error has occurred."; }
+
+/* ---------- Hamburger menu (CSS-only, works with any Blazor render mode) ---------- */
+.nav-links {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+}
+
+/* Hidden checkbox that drives the menu; stays keyboard-focusable */
+.nav .nav-toggle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nav .hamburger { display: none; }
+
+.hamburger {
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.hamburger span,
+.hamburger span::before,
+.hamburger span::after {
+  display: block;
+  width: 1.5rem;
+  height: 2px;
+  background: var(--fg);
+  border-radius: 2px;
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+.hamburger span { position: relative; }
+.hamburger span::before,
+.hamburger span::after { content: ""; position: absolute; left: 0; }
+.hamburger span::before { top: -7px; }
+.hamburger span::after { top: 7px; }
+
+/* Animate into an X when open */
+.nav-toggle:checked + .hamburger span { background: transparent; }
+.nav-toggle:checked + .hamburger span::before { transform: translateY(7px) rotate(45deg); }
+.nav-toggle:checked + .hamburger span::after { transform: translateY(-7px) rotate(-45deg); }
+
+/* Keyboard focus ring on the hamburger */
+.nav-toggle:focus-visible + .hamburger {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* ---------- Responsive ---------- */
+
+/* Tablets and below: show the hamburger, collapse the links */
+@media (max-width: 768px) {
+  .nav { flex-wrap: wrap; }
+  .nav .hamburger { display: flex; }
+
+  .nav-links {
+    display: none;
+    flex: 1 1 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-top: var(--s-2);
+    border-top: 1px solid var(--border);
+  }
+  .nav-toggle:checked ~ .nav-links { display: flex; }
+
+  .nav-links a:not(.btn) {
+    padding: var(--s-3) var(--s-1);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-links .right { margin: var(--s-3) 0 var(--s-2); }
+  .nav-links .btn { width: 100%; }
+}
+
+/* Phones */
 @media (max-width: 600px) {
-  main { padding: var(--s-3); }
-  .nav .right { margin-left: 0; }
-  .cal-row { flex-direction: column; gap: 0; }
-  button, .btn { width: 100%; } /* full-width tap targets on phones */
-  .nav .btn, .steps .btn { width: auto; }
+  main {
+    padding: var(--s-3);
+    padding-left: max(var(--s-3), env(safe-area-inset-left));
+    padding-right: max(var(--s-3), env(safe-area-inset-right));
+    padding-bottom: max(var(--s-4), env(safe-area-inset-bottom));
+  }
+  .nav {
+    padding-left: max(var(--s-3), env(safe-area-inset-left));
+    padding-right: max(var(--s-3), env(safe-area-inset-right));
+  }
+
+  h1 { font-size: 1.5rem; }
+  .card { padding: var(--s-3); margin: var(--s-3) 0; }
+
+  /* 16px inputs stop iOS Safari zooming in on focus */
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea { font-size: 16px; min-height: 2.75rem; }
+
+  /* Bigger tap targets */
+  button, .btn { width: 100%; min-height: 2.75rem; }
+  .steps .btn,
+  .steps button { width: auto; }
+  .actions button, .actions .btn { flex: 1 1 auto; }
+  .filters button, .filters .btn, .tabs button { width: auto; flex: 1 1 auto; }
+  .steps li { padding: var(--s-3) 0; }
+  input[type="checkbox"],
+  input[type="radio"] { width: 1.4rem; height: 1.4rem; }
+
+  /* Calendar: date on its own line */
+  .cal-row { grid-template-columns: 1fr auto; }
+  .cal-row .date { grid-column: 1 / -1; }
+
+  /* Month grid: compact cells */
+  .cal-grid { gap: 2px; }
+  .cal-cell { min-height: 3.25rem; padding: var(--s-1); }
+  .cal-head { font-size: 0.75rem; }
+
+  /* Wide content scrolls inside itself, not the page */
+  table { display: block; overflow-x: auto; max-width: 100%; }
 }
 
 /* ---------- Motion preferences ---------- */

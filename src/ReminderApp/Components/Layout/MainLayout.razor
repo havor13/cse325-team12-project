@@ -1,6 +1,34 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Nav
 
 <NavMenu />
+<ToastHost />
 <main>
-    @Body
+    <ErrorBoundary @ref="boundary">
+        <ChildContent>
+            @Body
+        </ChildContent>
+        <ErrorContent>
+            <div class="card">
+                <h2>Something went wrong</h2>
+                <p>Sorry, we couldn't show this page. Your tasks and points are safe.</p>
+                <button @onclick="Retry">Try again</button>
+                <a class="btn secondary" href="dashboard">Go to dashboard</a>
+            </div>
+        </ErrorContent>
+    </ErrorBoundary>
 </main>
+
+@code {
+    private ErrorBoundary? boundary;
+
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    // Moving to another page clears a previous error.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => boundary?.Recover();
+
+    private void Retry() => boundary?.Recover();
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}

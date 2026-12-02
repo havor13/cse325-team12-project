@@ -1,5 +1,6 @@
 @page "/tasks/{Id:int}"
 @attribute [Authorize]
+@inherits PageBase
 @inject CurrentUserService Users
 @inject TaskService TaskSvc
 @inject NavigationManager Nav
@@ -7,7 +8,14 @@
 <PageTitle>Edit task</PageTitle>
 <h1>Edit task</h1>
 
-@if (!loaded)
+@if (loadError is not null)
+{
+    <div class="card">
+        <p class="error">@loadError</p>
+        <button @onclick="RetryLoadAsync">Try again</button>
+    </div>
+}
+else if (!loaded)
 {
     <p>Loading…</p>
 }
@@ -32,7 +40,6 @@ else
         }
         <button @onclick="SaveAsync" disabled="@(saving || string.IsNullOrWhiteSpace(title))">@(saving ? "Saving…" : "Save")</button>
         <a class="btn secondary" href="tasks">Cancel</a>
-        @if (error is not null) { <p class="error">@error</p> }
     </section>
 
     <section class="card">
@@ -61,53 +68,87 @@ else
     private AppUser? user;
     private TaskItem? task;
     private bool loaded, saving;
+    private string? loadError;
     private string title = "";
     private DateOnly dueOn;
     private string newStep = "";
-    private string? error;
 
     private static string MinDate => DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
     private static string MaxDate => DateOnly.FromDateTime(DateTime.UtcNow).AddDays(TaskService.MaxDueDays).ToString("yyyy-MM-dd");
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadInitialAsync();
+
+    private Task RetryLoadAsync() => LoadInitialAsync();
+
+    private async Task LoadInitialAsync()
     {
-        user = await Users.GetAsync();
-        await LoadAsync(resetFields: true);
-        loaded = true;
+        loadError = null;
+        try
+        {
+            user = await Users.GetAsync();
+            if (user is null)
+            {
+                loadError = "We couldn't find your account. Please sign in again.";
+                return;
+            }
+            await LoadAsync(resetFields: true);
+            loaded = true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load task {TaskId}", Id);
+            loadError = "We couldn't load this task. Please try again.";
+        }
     }
 
     private async Task LoadAsync(bool resetFields)
     {
         if (user is null) return;
         task = await TaskSvc.GetAsync(user.Id, Id);
-        if (task is not null && resetFields) { title = task.Title; dueOn = task.DueOn; }
+        if (task is not null && resetFields)
+        {
+            title = task.Title;
+            dueOn = task.DueOn;
+        }
     }
 
     private async Task SaveAsync()
     {
         if (user is null || saving) return;
+        var uid = user.Id;
         saving = true;
         try
         {
-            await TaskSvc.UpdateAsync(user.Id, Id, title, dueOn);
-            Nav.NavigateTo("tasks");
+            var ok = await RunAsync(() => TaskSvc.UpdateAsync(uid, Id, title, dueOn), "Task updated.");
+            if (ok) Nav.NavigateTo("tasks");
         }
-        catch (ArgumentException ex) { error = ex.Message; }
-        finally { saving = false; }
+        finally
+        {
+            saving = false;
+        }
     }
 
     private async Task AddStepAsync()
     {
         if (user is null) return;
-        await TaskSvc.AddStepAsync(user.Id, Id, newStep);
-        newStep = "";
-        await LoadAsync(resetFields: false);
+        var uid = user.Id;
+        var text = newStep;
+        var ok = await RunAsync(async () =>
+        {
+            await TaskSvc.AddStepAsync(uid, Id, text);
+            await LoadAsync(resetFields: false);
+        }, "Step added.");
+        if (ok) newStep = "";
     }
 
     private async Task RemoveStepAsync(int stepId)
     {
         if (user is null) return;
-        await TaskSvc.RemoveStepAsync(user.Id, stepId);
-        await LoadAsync(resetFields: false);
+        var uid = user.Id;
+        await RunAsync(async () =>
+        {
+            await TaskSvc.RemoveStepAsync(uid, stepId);
+            await LoadAsync(resetFields: false);
+        }, "Step removed.");
     }
 }

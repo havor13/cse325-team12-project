@@ -1,0 +1,23 @@
+@page "/Error"
+@using System.Diagnostics
+@attribute [AllowAnonymous]
+
+<PageTitle>Error</PageTitle>
+
+<div class="card">
+    <h1>Something went wrong</h1>
+    <p>An unexpected error occurred while handling your request. Please try again.</p>
+    @if (!string.IsNullOrEmpty(requestId))
+    {
+        <p><small>Reference: <code>@requestId</code></small></p>
+    }
+    <a class="btn" href="">Back to home</a>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    private string? requestId;
+
+    protected override void OnInitialized() => requestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

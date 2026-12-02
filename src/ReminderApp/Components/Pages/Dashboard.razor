@@ -1,5 +1,6 @@
 @page "/dashboard"
 @attribute [Authorize]
+@inherits PageBase
 @inject CurrentUserService Users
 @inject TaskService TaskSvc
 @inject AuthenticationStateProvider Auth
@@ -7,7 +8,14 @@
 <PageTitle>Dashboard</PageTitle>
 <h1>Dashboard</h1>
 
-@if (user is null)
+@if (loadError is not null)
+{
+    <div class="card">
+        <p class="error">@loadError</p>
+        <button @onclick="RetryLoadAsync">Try again</button>
+    </div>
+}
+else if (user is null)
 {
     <p>Loading…</p>
 }
@@ -98,6 +106,7 @@ else
 @code {
     private AppUser? user;
     private string? quote;
+    private string? loadError;
     private DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
     private List<TaskItem> dueSoon = new();
     private List<TaskItem> upcoming = new();
@@ -106,21 +115,43 @@ else
     // Monday-first grid: how many empty cells before the 1st of the month.
     private int LeadingBlanks => ((int)new DateOnly(today.Year, today.Month, 1).DayOfWeek + 6) % 7;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task RetryLoadAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        var principal = (await Auth.GetAuthenticationStateAsync()).User;
-        quote = principal.FindFirst("quote")?.Value;
+        loadError = null;
+        try
+        {
+            var principal = (await Auth.GetAuthenticationStateAsync()).User;
+            quote = principal.FindFirst("quote")?.Value;
 
-        user = await Users.GetAsync();
-        if (user is null) return;
+            user = await Users.GetAsync();
+            if (user is null)
+            {
+                loadError = "We couldn't find your account. Please sign in again.";
+                return;
+            }
 
-        await TaskSvc.SweepMissedAsync(user.Id);   // apply penalties for overdue tasks
-        user = await Users.GetAsync();             // reload points
+            var before = user.Points;
+            await TaskSvc.SweepMissedAsync(user.Id);   // apply penalties for overdue tasks
+            user = await Users.GetAsync();             // reload points
+            if (user is not null && user.Points < before)
+            {
+                Toasts.Warning($"You missed a deadline and lost {before - user.Points} points.");
+            }
 
-        var all = await TaskSvc.GetAllAsync(user!.Id);
-        upcoming = all.Where(t => t.Status == TaskState.Pending).ToList();
-        dueSoon = upcoming.Where(t => t.DueOn <= today.AddDays(3)).ToList();
-        completedCount = all.Count(t => t.Status == TaskState.Completed);
-        missedCount = all.Count(t => t.Status == TaskState.Missed);
+            var all = await TaskSvc.GetAllAsync(user!.Id);
+            upcoming = all.Where(t => t.Status == TaskState.Pending).ToList();
+            dueSoon = upcoming.Where(t => t.DueOn <= today.AddDays(3)).ToList();
+            completedCount = all.Count(t => t.Status == TaskState.Completed);
+            missedCount = all.Count(t => t.Status == TaskState.Missed);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load dashboard");
+            loadError = "We couldn't load your dashboard. Please try again.";
+        }
     }
 }

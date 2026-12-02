@@ -5,11 +5,11 @@ using Microsoft.EntityFrameworkCore;
 using ReminderApp.Components;
 using ReminderApp.Data;
 using ReminderApp.Services;
-using Microsoft.AspNetCore.Authentication.Google;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents(options => options.DetailedErrors = builder.Environment.IsDevelopment());
 builder.Services.AddCascadingAuthenticationState();
 
 // Database. SQLite for local development; switch the provider (PostgreSQL / SQL Server)
@@ -17,21 +17,16 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Default")));
 
-// OAuth authentication. Google is the only provider supported for now.
+// Authentication. Cookie-only for now: sign-in is a development stub (see /login below).
+// TODO (feature 1): replace the stub with real OAuth (Google, Microsoft, or GitHub).
 builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options => options.LoginPath = "/login")
-    .AddGoogle(options =>
-    {
-        options.ClientId = builder.Configuration["Authentication:Google:ClientId"]
-    ?? throw new InvalidOperationException("Missing Authentication:Google:ClientId");
-        options.ClientSecret = builder.Configuration["Authentication:Google:ClientSecret"]
-            ?? throw new InvalidOperationException("Missing Authentication:Google:ClientSecret");
-    });
+    .AddCookie(options => options.LoginPath = "/login");
 builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<CurrentUserService>();
 builder.Services.AddScoped<TaskService>();
+builder.Services.AddScoped<ToastService>();
 
 var app = builder.Build();
 
@@ -46,7 +41,7 @@ using (var scope = app.Services.CreateScope())
 
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error");
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
 }
 
@@ -56,14 +51,25 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
-// OAuth challenge endpoints. The login endpoint redirects to Google, and the logout endpoint clears the cookie.
-app.MapGet("/login", (string? returnUrl) =>
+// DEVELOPMENT ONLY: signs in as a test user so the team can work without OAuth credentials.
+// Use /login?user=alice to switch between test users (each has separate tasks and points).
+app.MapGet("/login", async (HttpContext ctx, string? user, string? returnUrl) =>
 {
+    if (!app.Environment.IsDevelopment()) return Results.NotFound();
+
+    var name = string.IsNullOrWhiteSpace(user) ? "dev-user" : user.Trim().ToLowerInvariant();
+    var claims = new[]
+    {
+        new Claim(ClaimTypes.NameIdentifier, $"dev:{name}"),
+        new Claim(ClaimTypes.Name, name),
+        new Claim("quote", QuoteService.GetRandom()), // feature 8: new quote at each sign-in
+    };
+    var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+    await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+
     var target = !string.IsNullOrEmpty(returnUrl) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//")
         ? returnUrl : "/dashboard";
-
-    var props = new AuthenticationProperties { RedirectUri = target };
-    return Results.Challenge(props, [GoogleDefaults.AuthenticationScheme]);
+    return Results.Redirect(target);
 });
 
 app.MapGet("/logout", async (HttpContext ctx) =>

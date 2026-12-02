@@ -156,10 +156,10 @@ public class TaskService(IDbContextFactory<AppDbContext> factory)
     private static void Validate(string title, DateOnly dueOn, int stepCount)
     {
         if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200)
-            throw new ArgumentException("Title is required (max 200 characters).");
+            throw new TaskValidationException("Title is required (max 200 characters).");
         if (stepCount < 1)
-            throw new ArgumentException("Add at least one step.");
+            throw new TaskValidationException("Add at least one step.");
         if (dueOn < Today || dueOn > Today.AddDays(MaxDueDays))
-            throw new ArgumentException($"Due date must be within the next {MaxDueDays} days.");
+            throw new TaskValidationException($"Due date must be within the next {MaxDueDays} days.");
     }
 }

@@ -1,5 +1,6 @@
 @page "/tasks"
 @attribute [Authorize]
+@inherits PageBase
 @inject CurrentUserService Users
 @inject TaskService TaskSvc
 @inject IJSRuntime JS
@@ -20,10 +21,16 @@
         <label>Steps (one per line) <InputTextArea @bind-Value="form.StepsText" rows="4" /></label>
         <button type="submit" disabled="@busy">@(busy ? "Adding…" : "Add task")</button>
     </EditForm>
-    @if (error is not null) { <p class="error">@error</p> }
 </section>
 
-@if (tasks is null)
+@if (loadError is not null)
+{
+    <div class="card">
+        <p class="error">@loadError</p>
+        <button @onclick="RetryLoadAsync">Try again</button>
+    </div>
+}
+else if (tasks is null)
 {
     <p>Loading…</p>
 }
@@ -78,7 +85,7 @@ else
 
     private AppUser? user;
     private List<TaskItem>? tasks;
-    private string? error;
+    private string? loadError;
     private bool busy;
     private Filter filter = Filter.Active;
     private readonly NewTaskForm form = new();
@@ -98,49 +105,113 @@ else
 
     private int Count(Filter f) => tasks!.Count(t => Matches(t, f));
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task RetryLoadAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        user = await Users.GetAsync();
-        await ReloadAsync();
+        loadError = null;
+        try
+        {
+            user = await Users.GetAsync();
+            if (user is null)
+            {
+                loadError = "We couldn't find your account. Please sign in again.";
+                return;
+            }
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load tasks");
+            loadError = "We couldn't load your tasks. Please try again.";
+        }
     }
 
     private async Task ReloadAsync()
     {
         if (user is null) return;
+
+        var before = (await Users.GetAsync())?.Points ?? 0;
         await TaskSvc.SweepMissedAsync(user.Id);
+        var after = (await Users.GetAsync())?.Points ?? before;
+        if (after < before)
+        {
+            Toasts.Warning($"You missed a deadline and lost {before - after} points.");
+        }
+
         tasks = await TaskSvc.GetAllAsync(user.Id);
     }
 
     private async Task CreateAsync()
     {
-        if (user is null || busy) return;
+        if (busy) return;
+        if (user is null)
+        {
+            Toasts.Error("Please sign in again.");
+            return;
+        }
+
         busy = true;
         try
         {
+            var uid = user.Id;
             var steps = form.StepsText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            await TaskSvc.CreateAsync(user.Id, form.Title, form.DueOn, steps);
-            form.Title = ""; form.StepsText = "";
-            error = null;
-            filter = Filter.Active;
-            await ReloadAsync();
+            var ok = await RunAsync(async () =>
+            {
+                await TaskSvc.CreateAsync(uid, form.Title, form.DueOn, steps);
+                await ReloadAsync();
+            }, "Task added.");
+
+            if (ok)
+            {
+                form.Title = "";
+                form.StepsText = "";
+                filter = Filter.Active;
+            }
         }
-        catch (ArgumentException ex) { error = ex.Message; }
-        finally { busy = false; }
+        finally
+        {
+            busy = false;
+        }
     }
 
     private async Task ToggleAsync(int stepId)
     {
         if (user is null) return;
-        await TaskSvc.ToggleStepAsync(user.Id, stepId);
-        await ReloadAsync();
+        var uid = user.Id;
+
+        await RunAsync(async () =>
+        {
+            var before = (await Users.GetAsync())?.Points ?? 0;
+            await TaskSvc.ToggleStepAsync(uid, stepId);
+            var after = (await Users.GetAsync())?.Points ?? before;
+
+            if (after > before)
+            {
+                var level = LevelService.GetLevel(after);
+                var leveledUp = level.Number > LevelService.GetLevel(before).Number;
+                Toasts.Success(leveledUp
+                    ? $"Task complete! +{after - before} points. Level up: {level.Title} {level.Badge}"
+                    : $"Task complete! +{after - before} points.");
+            }
+
+            await ReloadAsync();
+        });
     }
 
     private async Task DeleteAsync(TaskItem task)
     {
         if (user is null) return;
         if (!await JS.InvokeAsync<bool>("confirm", $"Delete \"{task.Title}\"? This cannot be undone.")) return;
-        await TaskSvc.DeleteAsync(user.Id, task.Id);
-        await ReloadAsync();
+
+        var uid = user.Id;
+        await RunAsync(async () =>
+        {
+            await TaskSvc.DeleteAsync(uid, task.Id);
+            await ReloadAsync();
+        }, "Task deleted.");
     }
 
     private class NewTaskForm

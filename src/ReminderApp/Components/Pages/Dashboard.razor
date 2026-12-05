@@ -2,7 +2,6 @@
 @attribute [Authorize]
 @inject CurrentUserService Users
 @inject TaskService TaskSvc
-@inject AuthenticationStateProvider Auth
 
 <PageTitle>Dashboard</PageTitle>
 <h1>Dashboard</h1>
@@ -23,8 +22,10 @@ else
 
     <section class="card">
         <h2>@level.Badge Level @level.Number: @level.Title</h2>
-        <p>@user.Points points @(next is null ? "· max level reached" : $"· {next.MinPoints - user.Points} to {next.Title} {next.Badge}")</p>
-        <div class="bar"><div class="fill" style="width:@(LevelService.ProgressToNext(user.Points).ToString("0.#"))%"></div></div>
+        <p>@user.Points points @(next is null ? "· max level reached" : $"· {next.MinPoints - user.Points} to {next.Title}       {next.Badge}")</p>
+        <div class="bar">
+            <div class="fill" style="width:@(LevelService.ProgressToNext(user.Points).ToString("0.#"))%"></div>
+        </div>
         <details>
             <summary>Level milestones</summary>
             <ul>
@@ -108,14 +109,13 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        var principal = (await Auth.GetAuthenticationStateAsync()).User;
-        quote = principal.FindFirst("quote")?.Value;
+        quote = QuoteService.GetRandom();
 
         user = await Users.GetAsync();
         if (user is null) return;
 
-        await TaskSvc.SweepMissedAsync(user.Id);   // apply penalties for overdue tasks
-        user = await Users.GetAsync();             // reload points
+        await TaskSvc.SweepMissedAsync(user.Id); // apply penalties for overdue tasks
+        user = await Users.GetAsync(); // reload points
 
         var all = await TaskSvc.GetAllAsync(user!.Id);
         upcoming = all.Where(t => t.Status == TaskState.Pending).ToList();

@@ -1,42 +1,77 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using ReminderApp.Components;
 using ReminderApp.Data;
 using ReminderApp.Services;
-using Microsoft.AspNetCore.Authentication.Google;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents(options => options.DetailedErrors = builder.Environment.IsDevelopment());
 builder.Services.AddCascadingAuthenticationState();
 
-// Database. SQLite for local development; switch the provider (PostgreSQL / SQL Server)
-// and the connection string when deploying to the cloud.
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Default")));
 
-// OAuth authentication. Google is the only provider supported for now.
-builder.Services
+// Codespaces and cloud hosts sit behind a proxy. Without this, Google would be sent
+// http://localhost:5080/signin-google as the redirect address and reject it.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+// Google credentials come from configuration, never from the repo. Either name style works:
+//   Authentication__Google__ClientId / Authentication__Google__ClientSecret
+//   GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET
+var googleId = builder.Configuration["Authentication:Google:ClientId"] ?? builder.Configuration["GOOGLE_CLIENT_ID"];
+var googleSecret = builder.Configuration["Authentication:Google:ClientSecret"] ?? builder.Configuration["GOOGLE_CLIENT_SECRET"];
+var googleEnabled = !string.IsNullOrWhiteSpace(googleId) && !string.IsNullOrWhiteSpace(googleSecret);
+var alwaysPrompt = builder.Configuration.GetValue<bool>("Authentication:Google:AlwaysPrompt");
+
+var auth = builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options => options.LoginPath = "/login")
-    .AddGoogle(options =>
+    .AddCookie(options => options.LoginPath = "/login");
+
+if (googleEnabled)
+{
+    auth.AddGoogle(options =>
     {
-        options.ClientId = builder.Configuration["Authentication:Google:ClientId"]
-    ?? throw new InvalidOperationException("Missing Authentication:Google:ClientId");
-        options.ClientSecret = builder.Configuration["Authentication:Google:ClientSecret"]
-            ?? throw new InvalidOperationException("Missing Authentication:Google:ClientSecret");
+        options.ClientId = googleId!;
+        options.ClientSecret = googleSecret!;
+        options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+
+        // Feature 8: a new quote at every sign-in.
+        options.Events.OnCreatingTicket = ctx =>
+        {
+            ctx.Identity?.AddClaim(new Claim("quote", QuoteService.GetRandom()));
+            return Task.CompletedTask;
+        };
+
+        // Handy for demos: always show Google's account picker and consent screen.
+        if (alwaysPrompt)
+        {
+            options.Events.OnRedirectToAuthorizationEndpoint = ctx =>
+            {
+                ctx.Response.Redirect(ctx.RedirectUri + "&prompt=select_account%20consent");
+                return Task.CompletedTask;
+            };
+        }
     });
+}
 builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<CurrentUserService>();
 builder.Services.AddScoped<TaskService>();
+builder.Services.AddScoped<ToastService>();
 
 var app = builder.Build();
 
-// Dev convenience: create the database on startup. Replace with EF migrations before deployment:
-//   dotnet ef migrations add InitialCreate
 using (var scope = app.Services.CreateScope())
 {
     var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -44,9 +79,11 @@ using (var scope = app.Services.CreateScope())
     db.Database.EnsureCreated();
 }
 
+app.UseForwardedHeaders();
+
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error");
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
 }
 
@@ -56,14 +93,31 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
-// OAuth challenge endpoints. The login endpoint redirects to Google, and the logout endpoint clears the cookie.
-app.MapGet("/login", (string? returnUrl) =>
+app.MapGet("/login", async (HttpContext ctx, string? user, string? returnUrl) =>
 {
     var target = !string.IsNullOrEmpty(returnUrl) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//")
         ? returnUrl : "/dashboard";
 
-    var props = new AuthenticationProperties { RedirectUri = target };
-    return Results.Challenge(props, [GoogleDefaults.AuthenticationScheme]);
+    if (googleEnabled)
+    {
+        return Results.Challenge(
+            new AuthenticationProperties { RedirectUri = target },
+            new[] { GoogleDefaults.AuthenticationScheme });
+    }
+
+    // Fallback for teammates without credentials: DEVELOPMENT ONLY test user.
+    if (!app.Environment.IsDevelopment()) return Results.NotFound();
+
+    var name = string.IsNullOrWhiteSpace(user) ? "dev-user" : user.Trim().ToLowerInvariant();
+    var claims = new[]
+    {
+        new Claim(ClaimTypes.NameIdentifier, $"dev:{name}"),
+        new Claim(ClaimTypes.Name, name),
+        new Claim("quote", QuoteService.GetRandom()),
+    };
+    var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+    await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+    return Results.Redirect(target);
 });
 
 app.MapGet("/logout", async (HttpContext ctx) =>

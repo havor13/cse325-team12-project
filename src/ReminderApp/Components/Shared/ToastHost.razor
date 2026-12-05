@@ -1,0 +1,21 @@
+@implements IDisposable
+@inject ToastService Toasts
+
+<div class="toasts" aria-live="polite">
+    @foreach (var t in Toasts.Items)
+    {
+        <div class="toast @t.Level.ToString().ToLower()" role="status">
+            <span>@t.Text</span>
+            <button class="toast-close" aria-label="Dismiss" @onclick="() => Toasts.Dismiss(t.Id)">×</button>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Toasts.OnChange += Changed;
+
+    // Toasts can be added from any thread, so hop onto the UI thread before re-rendering.
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Toasts.OnChange -= Changed;
+}

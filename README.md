@@ -80,7 +80,7 @@ Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download).
    cd src/ReminderApp
    dotnet run --launch-profile https
    ```
-5. Open https://localhost:7080 and click **Sign in (dev)**.
+5. Open https://localhost:7080 and click **Sign in**.
 
 No credentials are needed. Sign-in is a **development-only stub** that works only when `ASPNETCORE_ENVIRONMENT=Development` (the `https` launch profile sets this). Use `https://localhost:7080/login?user=alice` to sign in as a different test user. Real OAuth is still to be built (feature 1).
 
